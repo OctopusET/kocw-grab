@@ -415,10 +415,10 @@ wget.callbacks.get_urls = function(file, url, is_css, iri)
     newurl = decode_html(newurl)
     newurl = string.gsub(newurl, "\\/", "/")
     newurl = string.match(newurl, "^%s*(.-)%s*$")
-    if newurl == "" or string.match(string.lower(newurl), "^javascript:") then
+    if not (string.match(string.lower(newurl), "^https?://") or string.match(newurl, "^/")) then
       return nil
     end
-    if not string.match(newurl, "^https?://") then
+    if not string.match(string.lower(newurl), "^https?://") then
       newurl = urlparse.absolute(url, newurl)
     end
     if not newurl then
@@ -464,11 +464,14 @@ wget.callbacks.get_urls = function(file, url, is_css, iri)
       return
     end
     local cleaned = string.match(decode_html(raw_url), "^%s*(.-)%s*$")
-    if cleaned == "" or string.match(string.lower(cleaned), "^javascript:") then
+    local lower_cleaned = string.lower(cleaned)
+    -- Only accept absolute, protocol-relative, or root-relative URLs;
+    -- ignore KOCW f_vewLec markers such as [vod]/v/lec/... and [embed]...
+    if not (string.match(lower_cleaned, "^https?://") or string.match(cleaned, "^/")) then
       return
     end
     local abs = cleaned
-    if not string.match(abs, "^https?://") then
+    if not string.match(lower_cleaned, "^https?://") then
       abs = urlparse.absolute(url, abs)
     end
     if not abs then
@@ -490,8 +493,9 @@ wget.callbacks.get_urls = function(file, url, is_css, iri)
   if is_kem_view_url(url) then
     local html = read_file(file)
 
-    -- Archive canonical cid permalink redirect.
-    for cid in string.gmatch(html, "cview%.do%?cid=([0-9a-fA-F]+)") do
+    -- Archive canonical cid permalink redirect from og:url only.
+    local cid = string.match(html, "og:url\"%s+content=\"[^\"]*cview%.do%?cid=([0-9a-fA-F]+)\"")
+    if cid then
       check("https://www.kocw.net/home/cview.do?cid=" .. cid)
     end
 
@@ -554,13 +558,14 @@ wget.callbacks.get_urls = function(file, url, is_css, iri)
   elseif is_vod_url(url) then
     local body = read_file(file, 8192)
     local vurl = string.match(body, "^%s*(.-)%s*$")
-    if vurl and string.match(vurl, "^https?://[^%s<>'\"]+$") then
-      if is_kocw_host(vurl) then
+    if vurl and string.match(vurl, "^https?://[^\r\n<>'\"]+$") then
+      local encoded = percent_encode_url(fix_case(vurl))
+      if is_kocw_host(encoded) then
         if item_type ~= "kem-meta" and not skip_video then
           register_kocw_asset(vurl)
         end
       else
-        discover_item(discovered_outlinks, percent_encode_url(vurl))
+        discover_item(discovered_outlinks, encoded)
       end
     end
   end
@@ -648,7 +653,7 @@ wget.callbacks.write_to_warc = function(url, http_stat)
     elseif is_vod_url(url["url"]) then
       local body = read_file(http_stat["local_file"], 8192)
       local trimmed = string.match(body, "^%s*(.-)%s*$") or ""
-      if trimmed ~= "" and not string.match(trimmed, "^https?://") then
+      if trimmed ~= "" and not string.match(trimmed, "^https?://[^\r\n<>'\"]+$") then
         retry_url = true
         return false
       end
