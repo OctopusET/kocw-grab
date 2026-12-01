@@ -1,0 +1,7 @@
+*~
+*.old
+*.pyc
+__pycache__/
+wget-at
+STOP
+data/
